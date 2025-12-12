@@ -1,0 +1,57 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: elite_singles-automation
+  labels:
+    app: elite_singles-automation
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: elite_singles-automation
+  template:
+    metadata:
+      labels:
+        app: elite_singles-automation
+    spec:
+      containers:
+      - name: automation
+        image: elite_singles-automation:latest
+        imagePullPolicy: Always
+        env:
+        - name: NST_BROWSER_URL
+          valueFrom:
+            configMapKeyRef:
+              name: elite_singles-config
+              key: nst-browser-url
+        - name: PROFILE_DATA_WS_URL
+          valueFrom:
+            configMapKeyRef:
+              name: elite_singles-config
+              key: profile-data-ws-url
+        - name: CONSUMING_APPS_WS_URL
+          valueFrom:
+            configMapKeyRef:
+              name: elite_singles-config
+              key: consuming-apps-ws-url
+        - name: DATABASE_URL
+          valueFrom:
+            secretKeyRef:
+              name: elite_singles-secrets
+              key: database-url
+        - name: DEV_MODE
+          value: "false"
+        resources:
+          requests:
+            memory: "512Mi"
+            cpu: "500m"
+          limits:
+            memory: "2Gi"
+            cpu: "2000m"
+        volumeMounts:
+        - name: browser-data
+          mountPath: /app/browser-data
+      volumes:
+      - name: browser-data
+        emptyDir: {}
+

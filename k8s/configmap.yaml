@@ -1,0 +1,16 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: elite_singles-config
+data:
+  nst-browser-url: "ws://nst-browser-service:3000"
+  profile-data-ws-url: "ws://profile-service:8001"
+  consuming-apps-ws-url: "ws://elite_singles-automation-service:8002"
+  state-transfer-ws-url: "ws://state-transfer-service:8003"
+  browser-timeout: "30000"
+  page-timeout: "30000"
+  pixel-check-interval: "1.0"
+  dom-check-interval: "0.5"
+  max-retries: "3"
+  retry-delay: "2.0"
+

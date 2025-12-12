@@ -1,0 +1,15 @@
+version: '3.8'
+
+services:
+  nst-browser:
+    image: nstbrowser/browserless:latest
+    container_name: nst-browser
+    ports:
+      - "3000:3000"
+    environment:
+      - CONNECTION_TIMEOUT=60000
+      - MAX_CONCURRENT_SESSIONS=10
+      - TOKEN=${TOKEN}
+    volumes:
+      - ./browser-data:/app/browser-data
+    restart: unless-stopped

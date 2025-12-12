@@ -1,0 +1,57 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: nst-browser
+  labels:
+    app: nst-browser
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: nst-browser
+  template:
+    metadata:
+      labels:
+        app: nst-browser
+    spec:
+      containers:
+      - name: nst-browser
+        image: nstbrowser/browserless:latest
+        ports:
+        - containerPort: 3000
+          name: websocket
+        env:
+        - name: CONNECTION_TIMEOUT
+          value: "60000"
+        - name: MAX_CONCURRENT_SESSIONS
+          value: "10"
+        resources:
+          requests:
+            memory: "1Gi"
+            cpu: "500m"
+          limits:
+            memory: "4Gi"
+            cpu: "2000m"
+        volumeMounts:
+        - name: browser-data
+          mountPath: /app/browser-data
+      volumes:
+      - name: browser-data
+        emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: nst-browser-service
+  labels:
+    app: nst-browser
+spec:
+  type: ClusterIP
+  ports:
+  - port: 3000
+    targetPort: 3000
+    protocol: TCP
+    name: websocket
+  selector:
+    app: nst-browser
+

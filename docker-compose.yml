@@ -1,15 +1,92 @@
 version: '3.8'
 
 services:
-  nst-browser:
-    image: nstbrowser/browserless:latest
-    container_name: nst-browser
-    ports:
-      - "3000:3000"
-    environment:
-      - CONNECTION_TIMEOUT=60000
-      - MAX_CONCURRENT_SESSIONS=10
-      - TOKEN=${TOKEN}
-    volumes:
-      - ./browser-data:/app/browser-data
+  # EliteSingles Automation Service
+  elitesingles-automation:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: production
+    container_name: elitesingles-automation
     restart: unless-stopped
+    
+    # Port mappings
+    ports:
+      - "8001:8001"  # Incoming WebSocket (Profile Data)
+    
+    # Environment variables
+    environment:
+      # Logging
+      - LOG_LEVEL=INFO
+      - LOG_DIR=/logs
+      
+      # WebSocket endpoints
+      - PROFILE_DATA_WS_URL=ws://0.0.0.0:8001
+      - CONSUMING_APPS_WS_URL=ws://host.docker.internal:8002
+      
+      # Browser configuration
+      - USE_NST=false
+      - DEV_MODE=false
+      
+      # Optional: Proxy configuration
+      # - PROXY_SERVER=http://your-proxy.com:8080
+      # - PROXY_USERNAME=username
+      # - PROXY_PASSWORD=password
+      
+      # Python
+      - PYTHONPATH=/app/src
+      - PYTHONUNBUFFERED=1
+    
+    # Volumes for persistence
+    volumes:
+      - ./logs:/logs
+      - ./data:/data
+      - /dev/shm:/dev/shm  # Shared memory for browser
+    
+    # Resource limits for scalability (30 concurrent accounts)
+    deploy:
+      resources:
+        limits:
+          cpus: '8.0'
+          memory: 16G
+        reservations:
+          cpus: '4.0'
+          memory: 8G
+    
+    # Security
+    security_opt:
+      - seccomp:unconfined
+    
+    # Shared memory size for browser processes
+    shm_size: '2gb'
+    
+    # Network
+    networks:
+      - automation-network
+    
+    # Health check
+    healthcheck:
+      test: ["CMD-SHELL", "python -c 'import socket; s=socket.socket(); s.connect((\"127.0.0.1\", 8001)); s.close()' || exit 1"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 40s
+
+  # Optional: NST Browser (if using remote browser)
+  # Uncomment this if you want to use NST Browser instead of local Chromium
+  # nst-browser:
+  #   image: nstbrowser/browserless:latest
+  #   container_name: nst-browser
+  #   restart: unless-stopped
+  #   ports:
+  #     - "3000:3000"
+  #   environment:
+  #     - CONNECTION_TIMEOUT=60000
+  #     - MAX_CONCURRENT_SESSIONS=30
+  #   networks:
+  #     - automation-network
+  #   shm_size: '2gb'
+
+networks:
+  automation-network:
+    driver: bridge

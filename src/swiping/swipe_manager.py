@@ -19,6 +19,8 @@ from typing import Dict, Any, Optional
 from playwright.async_api import Page
 
 from core.database import Database
+from prospect_info.prospect_scraper import ProspectScraper
+from prospect_info.prospect_mapper import ProspectMapper
 from .preference_matcher import PreferenceMatcher
 from .swipe_actions import SwipeActions
 from .daily_limit_tracker import DailyLimitTracker
@@ -27,14 +29,19 @@ logger = logging.getLogger(__name__)
 
 
 class SwipeManager:
-    def __init__(self, page: Page, preferences: Dict[str, Any], database: Database):
+    def __init__(self, page: Page, preferences: Dict[str, Any], database: Database, outgoing_client=None):
         self.page = page
         self.preferences = preferences or {}
         self.database = database
+        self.outgoing_client = outgoing_client  # WebSocket client for emitting events
 
         self.preference_matcher = PreferenceMatcher(self.preferences)
         self.swipe_actions = SwipeActions(page)
         self.limit_tracker = DailyLimitTracker(database)
+        
+        # Prospect scraping
+        self.prospect_scraper = ProspectScraper(page)
+        self.prospect_mapper = ProspectMapper()
 
         self.stats = {"total": 0, "yes": 0, "no": 0, "matches": 0}
 
@@ -95,6 +102,13 @@ class SwipeManager:
                 if await self.swipe_actions.check_for_match():
                     self.stats["matches"] += 1
                     logger.info("[SwipeManager] Match detected for %s", profile_id)
+                    
+                    # Scrape matched profile and emit AddDatingAppPerson event
+                    try:
+                        await self._handle_match(profile_id, profile_info)
+                    except Exception as e:
+                        logger.error(f"[SwipeManager] Error handling match: {e}")
+                    
                     # configurable behavior; default break on match
                     if self.preferences.get("stop_on_match", True):
                         break
@@ -119,3 +133,42 @@ class SwipeManager:
 
         except Exception as e:
             logger.error(f"[SwipeManager] Error during swiping for {profile_id}: {e}", exc_info=True)
+
+    async def _handle_match(self, profile_id: str, profile_info: Dict[str, Any]) -> None:
+        """
+        Handle a match by scraping profile and emitting AddDatingAppPerson event
+
+        Args:
+            profile_id: Current profile ID
+            profile_info: Basic profile info from swipe card
+        """
+        try:
+            logger.info(f"[SwipeManager] Handling match for profile_id={profile_id}")
+            
+            # Create a unique match ID
+            match_id = f"match_{profile_id}_{self.stats['matches']}"
+            
+            # Scrape full prospect profile if possible
+            # Note: This assumes we can scrape from the current card or match modal
+            full_prospect_data = await self.prospect_scraper.scrape_profile(match_id)
+            
+            # Merge basic info from card with scraped data
+            if profile_info:
+                full_prospect_data["basic_info"].update(profile_info)
+            
+            # Map to API format
+            dating_app_person = self.prospect_mapper.to_dating_app_person(full_prospect_data)
+            
+            # Emit AddDatingAppPerson event if client is available
+            if self.outgoing_client:
+                payload = {
+                    "datingAppPersons": [dating_app_person],
+                    "clientId": profile_id,
+                    "controlAppPersonId": profile_id,
+                    "requestId": match_id,
+                }
+                await self.outgoing_client.add_dating_app_person(payload, testing=True)
+                logger.info(f"[SwipeManager] Emitted AddDatingAppPerson event for match_id={match_id}")
+            
+        except Exception as e:
+            logger.error(f"[SwipeManager] Error handling match: {e}", exc_info=True)

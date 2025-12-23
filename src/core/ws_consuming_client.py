@@ -116,13 +116,47 @@ class ConsumingAppsWSClient:
     async def send_ack(self, request_id: Optional[str] = None, testing: bool = True) -> None:
         await self._queue.put(build_ack(request_id=request_id, testing=testing))
 
-    async def send_error(self, error: str, where: Optional[str] = None, request_id: Optional[str] = None, testing: bool = True,
+    async def send_error(self, profile_id: str, message: str, request_id: Optional[str] = None, testing: bool = True,
                          details: Optional[Dict[str, Any]] = None) -> None:
-        await self._queue.put(build_error(error=error, where=where, request_id=request_id, testing=testing, details=details))
+        """
+        Send error event
 
-    # ----------------------------
-    # Spec-named outgoing helpers
-    # ----------------------------
+        Args:
+            profile_id: Profile ID where error occurred
+            message: Error message
+            request_id: Optional request ID
+            testing: Testing flag
+            details: Additional error details
+        """
+        error_payload = {
+            "profile_id": profile_id,
+            "message": message,
+            "request_id": request_id,
+            **(details or {})
+        }
+        await self._queue.put(build_error(error=message, where=profile_id, request_id=request_id, testing=testing, details=error_payload))
+
+    async def send_ack(self, profile_id: str, action: str, ok: bool = True, request_id: Optional[str] = None, 
+                      testing: bool = True, **kwargs) -> None:
+        """
+        Send acknowledgement event
+
+        Args:
+            profile_id: Profile ID
+            action: Action that was completed
+            ok: Success status
+            request_id: Optional request ID
+            testing: Testing flag
+            **kwargs: Additional data to include
+        """
+        ack_payload = {
+            "profile_id": profile_id,
+            "action": action,
+            "ok": ok,
+            "request_id": request_id,
+            **kwargs
+        }
+        await self._queue.put(build_ack(request_id=request_id, testing=testing))
 
     async def send_chat(self, payload: Dict[str, Any], testing: bool = True) -> None:
         """
@@ -143,3 +177,70 @@ class ConsumingAppsWSClient:
         endpoint: UpdateDatingAppPerson
         """
         await self.send_event("UpdateDatingAppPerson", payload, testing=testing)
+
+    def get_server_adapter(self):
+        """
+        Returns a server-like adapter for compatibility with components
+        that expect a WebSocket server interface (e.g., MessageMonitor)
+        """
+        return ConsumingAppsServerAdapter(self)
+
+    # Backward compatibility aliases
+    close = stop
+    run_forever = start
+    run = start
+    connect = start
+
+
+class ConsumingAppsServerAdapter:
+    """
+    Adapter to make ConsumingAppsWSClient look like a server for compatibility
+    """
+
+    def __init__(self, client: ConsumingAppsWSClient):
+        self.client = client
+
+    async def send_message_data(self, profile_id: str, data: Dict[str, Any]) -> None:
+        """
+        Send message data via Chat event
+
+        Args:
+            profile_id: Profile ID
+            data: Message data including prospect_data and message_data
+        """
+        # Extract data
+        prospect_data = data.get("prospect_data", {})
+        message_data = data.get("message_data", {})
+
+        # Build Chat event payload per API spec
+        chat_payload = {
+            "clientId": profile_id,
+            "controlAppPersonId": profile_id,
+            "matchRequestId": prospect_data.get("profile_id", ""),
+            "datingAppPersonInfo": {
+                "name": prospect_data.get("basic_info", {}).get("name", ""),
+            },
+            "messages": message_data.get("messages", []),
+            "suggestions": message_data.get("suggestions", []),
+        }
+
+        await self.client.send_chat(chat_payload)
+
+    async def send_prospect_data(self, profile_id: str, prospects: list, request_id: Optional[str] = None) -> None:
+        """
+        Send prospect data via AddDatingAppPerson event
+
+        Args:
+            profile_id: Profile ID
+            prospects: List of prospect profiles
+            request_id: Optional request ID
+        """
+        # Build AddDatingAppPerson event payload per API spec
+        payload = {
+            "datingAppPersons": prospects,
+            "clientId": profile_id,
+            "controlAppPersonId": profile_id,
+            "requestId": request_id or "",
+        }
+
+        await self.client.add_dating_app_person(payload)
